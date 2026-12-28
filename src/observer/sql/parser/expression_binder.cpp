@@ -31,14 +31,18 @@ Table *BinderContext::find_table(const char *table_name) const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void wildcard_fields(Table *table, vector<unique_ptr<Expression>> &expressions)
+static void wildcard_fields(Table *table, vector<unique_ptr<Expression>> &expressions, bool table_qualified)
 {
   const TableMeta &table_meta = table->table_meta();
   const int        field_num  = table_meta.field_num();
   for (int i = table_meta.sys_field_num(); i < field_num; i++) {
     Field      field(table, table_meta.field(i));
     FieldExpr *field_expr = new FieldExpr(field);
-    field_expr->set_name(field.field_name());
+    if (table_qualified) {
+      field_expr->set_name(string(table->name()) + "." + field.field_name());
+    } else {
+      field_expr->set_name(field.field_name());
+    }
     expressions.emplace_back(field_expr);
   }
 }
@@ -110,6 +114,7 @@ RC ExpressionBinder::bind_star_expression(
   vector<Table *> tables_to_wildcard;
 
   const char *table_name = star_expr->table_name();
+  const bool  table_qualified = context_.local_table_count() > 1;
   if (!is_blank(table_name) && 0 != strcmp(table_name, "*")) {
     Table *table = context_.find_table(table_name);
     if (nullptr == table) {
@@ -125,7 +130,7 @@ RC ExpressionBinder::bind_star_expression(
   }
 
   for (Table *table : tables_to_wildcard) {
-    wildcard_fields(table, bound_expressions);
+    wildcard_fields(table, bound_expressions, table_qualified);
   }
 
   return RC::SUCCESS;
@@ -187,7 +192,7 @@ RC ExpressionBinder::bind_unbound_field_expression(
   }
 
   if (0 == strcmp(field_name, "*")) {
-    wildcard_fields(table, bound_expressions);
+    wildcard_fields(table, bound_expressions, context_.local_table_count() > 1);
   } else {
     const FieldMeta *field_meta = table->table_meta().field(field_name);
     if (nullptr == field_meta) {
@@ -197,7 +202,11 @@ RC ExpressionBinder::bind_unbound_field_expression(
 
     Field      field(table, field_meta);
     FieldExpr *field_expr = new FieldExpr(field);
-    field_expr->set_name(field_name);
+    if (context_.local_table_count() > 1) {
+      field_expr->set_name(string(table->name()) + "." + field_name);
+    } else {
+      field_expr->set_name(field_name);
+    }
     bound_expressions.emplace_back(field_expr);
   }
 
